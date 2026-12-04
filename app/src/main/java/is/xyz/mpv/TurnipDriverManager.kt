@@ -48,6 +48,11 @@ object TurnipDriverManager {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             } ?: return false
+            if (!isArm64Elf(target)) {
+                Log.e(TAG, "Selected file is not an arm64 ELF shared library")
+                target.delete()
+                return false
+            }
             // Drop any other driver that may have been installed before.
             dir.listFiles()?.forEach { if (it != target) it.delete() }
             target.setReadable(true, false)
@@ -126,4 +131,24 @@ object TurnipDriverManager {
             base += ".so"
         return base
     }
+
+    /** Basic sanity check: an ELF file for AArch64 (e_machine == 183). */
+    private fun isArm64Elf(file: File): Boolean = runCatching {
+        file.inputStream().use { input ->
+            val header = ByteArray(20)
+            if (input.read(header) < header.size) {
+                false
+            } else if (header[0] != 0x7f.toByte() || header[1] != 'E'.code.toByte() ||
+                header[2] != 'L'.code.toByte() || header[3] != 'F'.code.toByte()) {
+                false
+            } else {
+                val littleEndian = header[5] == 1.toByte()
+                val machine = if (littleEndian)
+                    (header[18].toInt() and 0xff) or ((header[19].toInt() and 0xff) shl 8)
+                else
+                    (header[19].toInt() and 0xff) or ((header[18].toInt() and 0xff) shl 8)
+                machine == 183 // EM_AARCH64
+            }
+        }
+    }.getOrDefault(false)
 }
