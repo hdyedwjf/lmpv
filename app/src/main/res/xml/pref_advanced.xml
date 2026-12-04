@@ -8,6 +8,12 @@
         android:summary="@string/pref_gpu_next_summary"
         android:title="@string/pref_gpu_next_title" />
 
+    <Preference
+        app:iconSpaceReserved="false"
+        android:key="custom_vulkan_driver"
+        android:summary="@string/pref_custom_vulkan_driver_summary"
+        android:title="@string/pref_custom_vulkan_driver_title" />
+
     <is.xyz.mpv.preferences.ConfigEditDialogPreference
         app:iconSpaceReserved="false"
         app:filename="mpv.conf"

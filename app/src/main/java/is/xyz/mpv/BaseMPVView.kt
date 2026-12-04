@@ -17,6 +17,10 @@ abstract class BaseMPVView(context: Context, attrs: AttributeSet) : SurfaceView(
     fun initialize(configDir: String, cacheDir: String) {
         MPVLib.create(context.applicationContext)
 
+        // Set up an optional custom Vulkan driver (Turnip) before libmpv
+        // creates its Vulkan context.
+        TurnipDriverManager.applyToMpv(context.applicationContext)
+
         /* set normal options (user-supplied config can override) */
         MPVLib.setOptionString("config", "yes")
         MPVLib.setOptionString("config-dir", configDir)

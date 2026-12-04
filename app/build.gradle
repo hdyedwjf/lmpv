@@ -11,8 +11,8 @@ android {
         minSdkVersion 24
         targetSdk 36
 
-        versionCode 49
-        versionName "2026-12-03-vulkan"
+        versionCode 50
+        versionName "2026-12-04-turnip"
 
         vectorDrawables.useSupportLibrary = true
 
@@ -39,6 +39,14 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+    }
+
+    packaging {
+        // libadrenotools loads its hook libraries from nativeLibraryDir, which
+        // only exists when native libraries are extracted from the APK.
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     buildTypes {

@@ -6,7 +6,10 @@ import android.os.Build
 import android.os.Bundle
 import android.view.MenuItem
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -16,6 +19,7 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 import com.google.android.material.color.DynamicColors
 import `is`.xyz.mpv.R
+import `is`.xyz.mpv.TurnipDriverManager
 
 class PreferenceActivity : AppCompatActivity(),
     PreferenceFragmentCompat.OnPreferenceStartFragmentCallback,
@@ -155,8 +159,73 @@ class PreferenceActivity : AppCompatActivity(),
     }
 
     class AdvancePreference : PreferenceFragmentCompat() {
+        private val pickDriver =
+            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri == null)
+                    return@registerForActivityResult
+                val context = requireContext().applicationContext
+                val ok = TurnipDriverManager.importDriver(context, uri)
+                Toast.makeText(
+                    context,
+                    if (ok) getString(
+                        R.string.pref_custom_vulkan_driver_imported,
+                        TurnipDriverManager.driverSummary(context) ?: ""
+                    ) else getString(R.string.pref_custom_vulkan_driver_import_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+                updateCustomDriverPreference()
+            }
+
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.pref_advanced, rootKey)
+            findPreference<Preference>("custom_vulkan_driver")?.setOnPreferenceClickListener {
+                showCustomDriverDialog()
+                true
+            }
+            updateCustomDriverPreference()
+        }
+
+        private fun updateCustomDriverPreference() {
+            val pref = findPreference<Preference>("custom_vulkan_driver") ?: return
+            val context = requireContext()
+            if (!TurnipDriverManager.isSupported()) {
+                pref.isEnabled = false
+                pref.summary = getString(R.string.pref_custom_vulkan_driver_unsupported)
+                return
+            }
+            pref.isEnabled = true
+            val driver = TurnipDriverManager.driverSummary(context)
+            pref.summary = if (driver != null)
+                getString(R.string.pref_custom_vulkan_driver_active, driver)
+            else
+                getString(R.string.pref_custom_vulkan_driver_summary)
+        }
+
+        private fun showCustomDriverDialog() {
+            val context = requireContext()
+            val driver = TurnipDriverManager.driverSummary(context)
+            val options = mutableListOf<String>()
+            options.add(getString(R.string.pref_custom_vulkan_driver_import))
+            if (driver != null)
+                options.add(getString(R.string.pref_custom_vulkan_driver_remove))
+
+            AlertDialog.Builder(context)
+                .setTitle(R.string.pref_custom_vulkan_driver_dialog_title)
+                .setItems(options.toTypedArray()) { _, which ->
+                    when (which) {
+                        0 -> pickDriver.launch(arrayOf("*/*"))
+                        else -> {
+                            TurnipDriverManager.clearDriver(requireContext().applicationContext)
+                            Toast.makeText(
+                                requireContext(), R.string.pref_custom_vulkan_driver_removed,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            updateCustomDriverPreference()
+                        }
+                    }
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
         }
     }
 }

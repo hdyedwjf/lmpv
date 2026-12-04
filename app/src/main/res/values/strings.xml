@@ -241,6 +241,18 @@
     <string name="pref_gpu_next_title">Use gpu-next</string>
     <string name="pref_gpu_next_summary">Use the libplacebo-based renderer with Vulkan. Falls back to OpenGL if Vulkan is unavailable.</string>
 
+    <string name="pref_custom_vulkan_driver_title">Custom Vulkan driver</string>
+    <string name="pref_custom_vulkan_driver_summary">Load a Turnip driver through libadrenotools. Used by gpu-next on arm64 devices; the system driver is used otherwise.</string>
+    <string name="pref_custom_vulkan_driver_active">Custom driver: %1$s</string>
+    <string name="pref_custom_vulkan_driver_system">System Vulkan driver</string>
+    <string name="pref_custom_vulkan_driver_dialog_title">Custom Vulkan driver</string>
+    <string name="pref_custom_vulkan_driver_import">Import driver (.so)</string>
+    <string name="pref_custom_vulkan_driver_remove">Remove custom driver</string>
+    <string name="pref_custom_vulkan_driver_unsupported">Custom drivers are only supported on 64-bit ARM devices running Android 9 or newer.</string>
+    <string name="pref_custom_vulkan_driver_import_failed">Could not import the selected file. Pick a .so driver file.</string>
+    <string name="pref_custom_vulkan_driver_imported">Imported %1$s</string>
+    <string name="pref_custom_vulkan_driver_removed">Custom driver removed; using the system driver.</string>
+
     <string name="pref_version_info">Version information</string>
 
     <string name="pref_edit_mpv_conf">Edit mpv.conf</string>
