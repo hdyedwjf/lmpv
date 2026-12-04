@@ -6,24 +6,28 @@
 // the loader's vkGetInstanceProcAddr and hand it to libmpv / libplacebo, which
 // use it for every Vulkan call.  Other architectures and Android releases
 // without the required linker-namespace APIs simply keep the system loader.
+//
+// This file is only compiled into libadrenotools_bridge.so on arm64, and that
+// library is loaded lazily by AdrenoToolsBridge.kt when a custom driver is used.
 
 #include <jni.h>
 #include <dlfcn.h>
 #include <vulkan/vulkan.h>
 
-#include "jni_utils.h"
 #include "log.h"
 
 #ifdef MPV_HAS_ADRENOTOOLS
 #include <adrenotools/driver.h>
-#endif
 
 extern "C" {
-#ifdef MPV_HAS_ADRENOTOOLS
 __attribute__((visibility("default")))
 void mpv_android_set_vk_get_proc_addr(PFN_vkGetInstanceProcAddr get_proc_addr);
-#endif
 }
+#endif
+
+#define BRIDGE_FUNC_NAME(name) Java_is_xyz_mpv_AdrenoToolsBridge_##name
+#define BRIDGE_FUNC(return_type, name, ...) \
+    JNIEXPORT return_type JNICALL BRIDGE_FUNC_NAME(name)(JNIEnv *env, jobject obj, ##__VA_ARGS__)
 
 namespace {
 PFN_vkGetInstanceProcAddr g_custom_get_proc_addr = nullptr;
@@ -31,26 +35,14 @@ void *g_custom_loader_handle = nullptr;
 }
 
 extern "C" {
-jni_func(jboolean, isCustomDriverSupported);
-jni_func(jboolean, setupCustomDriver, jstring j_tmp_dir, jstring j_hook_lib_dir,
-         jstring j_driver_dir, jstring j_driver_name);
-jni_func(void, clearCustomDriver);
+BRIDGE_FUNC(jboolean, setupCustomDriver, jstring j_tmp_dir, jstring j_hook_lib_dir,
+            jstring j_driver_dir, jstring j_driver_name);
+BRIDGE_FUNC(void, clearCustomDriver);
 };
 
-jni_func(jboolean, isCustomDriverSupported) {
+BRIDGE_FUNC(jboolean, setupCustomDriver, jstring j_tmp_dir, jstring j_hook_lib_dir,
+            jstring j_driver_dir, jstring j_driver_name) {
 #ifdef MPV_HAS_ADRENOTOOLS
-    return JNI_TRUE;
-#else
-    return JNI_FALSE;
-#endif
-}
-
-jni_func(jboolean, setupCustomDriver, jstring j_tmp_dir, jstring j_hook_lib_dir,
-         jstring j_driver_dir, jstring j_driver_name) {
-#ifdef MPV_HAS_ADRENOTOOLS
-    if (g_custom_get_proc_addr)
-        return JNI_TRUE;
-
     const char *tmp_dir = env->GetStringUTFChars(j_tmp_dir, nullptr);
     const char *hook_lib_dir = env->GetStringUTFChars(j_hook_lib_dir, nullptr);
     const char *driver_dir = env->GetStringUTFChars(j_driver_dir, nullptr);
@@ -90,7 +82,7 @@ jni_func(jboolean, setupCustomDriver, jstring j_tmp_dir, jstring j_hook_lib_dir,
 #endif
 }
 
-jni_func(void, clearCustomDriver) {
+BRIDGE_FUNC(void, clearCustomDriver) {
 #ifdef MPV_HAS_ADRENOTOOLS
     g_custom_get_proc_addr = nullptr;
     mpv_android_set_vk_get_proc_addr(nullptr);

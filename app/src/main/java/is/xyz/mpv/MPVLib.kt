@@ -21,13 +21,6 @@ object MPVLib {
     external fun attachSurface(surface: Surface)
     external fun detachSurface()
 
-    /* Custom Vulkan driver support (libadrenotools, arm64 only) */
-    external fun isCustomDriverSupported(): Boolean
-    external fun setupCustomDriver(
-        tmpDir: String, hookLibDir: String, driverDir: String, driverName: String
-    ): Boolean
-    external fun clearCustomDriver()
-
     external fun command(cmd: Array<out String>)
 
     external fun setOptionString(name: String, value: String): Int

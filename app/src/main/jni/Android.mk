@@ -119,6 +119,18 @@ LOCAL_SHARED_LIBRARIES := hook_impl
 LOCAL_LDLIBS := -landroid -ldl -llog
 include $(BUILD_SHARED_LIBRARY)
 
+# Loaded on demand by the app so that the linker-namespace hooks are only
+# installed when a custom driver is actually configured.
+include $(CLEAR_VARS)
+LOCAL_MODULE := adrenotools_bridge
+LOCAL_SRC_FILES := adrenotools_jni.cpp
+LOCAL_CPPFLAGS := -std=c++11 -DMPV_HAS_ADRENOTOOLS=1
+LOCAL_C_INCLUDES := $(ADRENOTOOLS_DIR)/include
+LOCAL_STATIC_LIBRARIES := adrenotools linkernsbypass
+LOCAL_SHARED_LIBRARIES := mpv
+LOCAL_LDLIBS := -landroid -ldl -llog
+include $(BUILD_SHARED_LIBRARY)
+
 endif
 
 include $(CLEAR_VARS)
@@ -133,15 +145,8 @@ LOCAL_SRC_FILES := \
 	jni_utils.cpp \
 	property.cpp \
 	event.cpp \
-	thumbnail.cpp \
-	adrenotools_jni.cpp
+	thumbnail.cpp
 LOCAL_LDLIBS    := -llog -latomic -ldl -landroid
 LOCAL_SHARED_LIBRARIES := swscale avcodec mpv
-
-ifeq ($(TARGET_ARCH_ABI),arm64-v8a)
-LOCAL_CPPFLAGS += -DMPV_HAS_ADRENOTOOLS=1
-LOCAL_C_INCLUDES += $(ADRENOTOOLS_DIR)/include
-LOCAL_STATIC_LIBRARIES := adrenotools linkernsbypass
-endif
 
 include $(BUILD_SHARED_LIBRARY)

@@ -22,9 +22,11 @@ object TurnipDriverManager {
     private const val KEY_NAME = "driver_name"
     private const val DRIVER_DIR = "vulkan_drivers"
 
+    /** Whether this process has successfully installed a custom driver. */
+    private var applied = false
+
     fun isSupported(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            runCatching { MPVLib.isCustomDriverSupported() }.getOrDefault(false)
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && AdrenoToolsBridge.isSupported()
 
     fun driverDir(context: Context): File =
         File(context.filesDir, DRIVER_DIR).apply { mkdirs() }
@@ -72,6 +74,8 @@ object TurnipDriverManager {
         dir.listFiles()?.forEach { it.delete() }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_NAME).apply()
+        if (applied)
+            forceClearActiveDriver()
     }
 
     /**
@@ -82,7 +86,11 @@ object TurnipDriverManager {
     fun applyToMpv(context: Context) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         val driver = installedDriver(context)
-        if (!isSupported() || driver == null || !prefs.getBoolean("gpu_next", false)) {
+        if (driver == null || !prefs.getBoolean("gpu_next", false)) {
+            clearActiveDriver()
+            return
+        }
+        if (!isSupported()) {
             clearActiveDriver()
             return
         }
@@ -91,23 +99,31 @@ object TurnipDriverManager {
         // libadrenotools concatenates the directory and the file name directly.
         val driverDirPath = driver.parentFile!!.absolutePath.trimEnd('/') + "/"
         val ok = runCatching {
-            MPVLib.setupCustomDriver(
+            AdrenoToolsBridge.setupCustomDriver(
                 tmpDir.absolutePath,
                 context.applicationInfo.nativeLibraryDir,
                 driverDirPath,
                 driver.name
             )
         }.getOrDefault(false)
+        applied = ok
         if (ok) {
             Log.i(TAG, "Using custom Vulkan driver ${driver.name}")
         } else {
             Log.w(TAG, "Could not load ${driver.name}; using system Vulkan")
-            clearActiveDriver()
+            forceClearActiveDriver()
         }
     }
 
     private fun clearActiveDriver() {
-        runCatching { MPVLib.clearCustomDriver() }
+        if (applied)
+            forceClearActiveDriver()
+    }
+
+    private fun forceClearActiveDriver() {
+        applied = false
+        if (AdrenoToolsBridge.isLoaded())
+            runCatching { AdrenoToolsBridge.clearCustomDriver() }
     }
 
     private fun queryDisplayName(context: Context, uri: Uri): String? {
