@@ -13,11 +13,13 @@ else
 	exit 255
 fi
 
+write_vulkan_pc
+
 unset CC CXX # meson wants these unset
 
 meson setup $build --cross-file "$prefix_dir"/crossfile.txt \
 	--default-library shared \
-	-Diconv=disabled -D{lua,libcurl}=enabled \
+	-Diconv=disabled -D{lua,libcurl}=enabled -Dvulkan=enabled \
 	-Dlibmpv=true -Dcplayer=false \
 	-Dmanpage-build=disabled
 

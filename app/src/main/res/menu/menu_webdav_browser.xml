@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_webdav_search"
+        android:icon="@drawable/ic_search_white_24dp"
+        android:title="@string/webdav_search"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_webdav_refresh"
+        android:icon="@drawable/ic_refresh_white_24dp"
+        android:title="@string/action_webdav_refresh"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_webdav_play_folder"
+        android:title="@string/action_webdav_play_folder"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_webdav_change_server"
+        android:title="@string/action_webdav_change_server"
+        app:showAsAction="never" />
+
+</menu>

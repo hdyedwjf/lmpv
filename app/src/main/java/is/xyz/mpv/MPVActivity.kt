@@ -302,6 +302,12 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             return
         }
 
+        // Network playback options (used by the WebDAV browser) must be applied before
+        // MPVLib.init(), so hand them to the view before initialize().
+        val (networkHeaders, networkTlsVerify) = readNetworkOptions(intent)
+        player.networkHeaders = networkHeaders
+        player.networkTlsVerify = networkTlsVerify
+
         player.addObserver(this)
         player.initialize(filesDir.path, cacheDir.path)
         player.playFile(filepath)
@@ -386,6 +392,10 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         if (filepath == null) {
             return
         }
+
+        // Replace any headers/TLS overrides left over from the previous file.
+        val (networkHeaders, networkTlsVerify) = readNetworkOptions(intent)
+        player.applyNetworkOptions(networkHeaders, networkTlsVerify)
 
         if (!activityIsForeground && didResumeBackgroundPlayback) {
             if (this.newIntentReplace) {
@@ -1101,6 +1111,23 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 intent.getStringExtra("filepath")
             }
         }
+    }
+
+    /**
+     * Network options for WebDAV playback. Headers may come as a list or as a single
+     * "Name: value" line; TLS verification is only overridden when the extra is present.
+     */
+    private fun readNetworkOptions(intent: Intent?): Pair<List<String>, Boolean?> {
+        if (intent == null)
+            return emptyList<String>() to null
+        val headers = mutableListOf<String>()
+        intent.getStringArrayExtra("http-header-fields")?.let { headers += it }
+        intent.getStringExtra("http-header")?.let { headers += it }
+        val tlsVerify = if (intent.hasExtra("tls-verify"))
+            intent.getBooleanExtra("tls-verify", true)
+        else
+            null
+        return headers to tlsVerify
     }
 
     private fun resolveUri(data: Uri): String? {

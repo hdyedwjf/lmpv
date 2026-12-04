@@ -13,9 +13,12 @@ else
 	exit 255
 fi
 
+write_vulkan_pc
+
 unset CC CXX
 meson setup $build --cross-file "$prefix_dir"/crossfile.txt \
-	-Dvulkan=disabled -Ddemos=false
+	-Dvulkan=enabled -Dvk-proc-addr=enabled \
+	-Dshaderc=enabled -Dglslang=disabled -Ddemos=false
 
 ninja -C $build -j$cores
 DESTDIR="$prefix_dir" ninja -C $build install

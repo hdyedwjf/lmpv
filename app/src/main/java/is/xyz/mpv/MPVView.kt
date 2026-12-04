@@ -16,6 +16,22 @@ import `is`.xyz.mpv.MPVLib.MpvFormat.MPV_FORMAT_STRING
 import kotlin.reflect.KProperty
 
 internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(context, attrs) {
+    /** Extra headers for network playback, set before [initialize] from intent extras. */
+    var networkHeaders: List<String>? = null
+    /** Per-playback TLS verification override; null keeps the default (enabled). */
+    var networkTlsVerify: Boolean? = null
+
+    /**
+     * Apply network playback options after libmpv is initialized, e.g. when a new intent reuses
+     * this activity. Passing an empty header list clears any previous credentials.
+     */
+    fun applyNetworkOptions(headers: List<String>, tlsVerify: Boolean?) {
+        networkHeaders = headers
+        networkTlsVerify = tlsVerify
+        MPVLib.setOptionString("tls-verify", if (tlsVerify == false) "no" else "yes")
+        MPVLib.setOptionString("http-header-fields", headers.joinToString(","))
+    }
+
     override fun initOptions() {
         val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
 
@@ -23,10 +39,8 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
         MPVLib.setOptionString("profile", "fast")
 
         // vo
-        setVo(if (sharedPreferences.getBoolean("gpu_next", false))
-            "gpu-next"
-        else
-            "gpu")
+        val gpuNext = sharedPreferences.getBoolean("gpu_next", false)
+        setVo(if (gpuNext) "gpu-next" else "gpu")
 
         // hwdec
         val hwdec = if (sharedPreferences.getBoolean("hardware_decoding", true))
@@ -89,7 +103,10 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
             MPVLib.setOptionString("vd-lavc-skiploopfilter", "nonkey")
         }
 
-        MPVLib.setOptionString("gpu-context", "android")
+        // gpu-next renders through Vulkan; the legacy gpu renderer stays on OpenGL.
+        // The fallback entries keep playback working on devices without Vulkan 1.2.
+        MPVLib.setOptionString("gpu-api", if (gpuNext) "vulkan,opengl" else "opengl")
+        MPVLib.setOptionString("gpu-context", if (gpuNext) "androidvk,android" else "android")
         MPVLib.setOptionString("opengl-es", "yes")
         MPVLib.setOptionString("hwdec", hwdec)
         MPVLib.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
@@ -97,6 +114,13 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
         MPVLib.setOptionString("audio-set-media-role", "yes")
         MPVLib.setOptionString("tls-verify", "yes")
         MPVLib.setOptionString("tls-ca-file", "${this.context.filesDir.path}/cacert.pem")
+        // Per-playback overrides supplied by MPVActivity for network streams.
+        networkTlsVerify?.let {
+            MPVLib.setOptionString("tls-verify", if (it) "yes" else "no")
+        }
+        networkHeaders?.takeIf { it.isNotEmpty() }?.let {
+            MPVLib.setOptionString("http-header-fields", it.joinToString(","))
+        }
         MPVLib.setOptionString("input-default-bindings", "yes")
         MPVLib.setOptionString("flatten-editions", "yes")
         // Limit demuxer cache since the defaults are too high for mobile devices

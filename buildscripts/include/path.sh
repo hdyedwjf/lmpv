@@ -19,3 +19,16 @@ cores=${cores:-4}
 unset ANDROID_SDK_ROOT
 export ANDROID_HOME="$DIR/sdk/android-sdk-$os"
 # for all other NDK/compiler-related variables see buildall.sh
+
+# Android ships libvulkan.so but no pkg-config file. Meson components (libplacebo,
+# mpv) use pkg-config to detect it, so provide a minimal description in our prefix.
+write_vulkan_pc () {
+	mkdir -p "$prefix_dir/lib/pkgconfig"
+	cat >"$prefix_dir/lib/pkgconfig/vulkan.pc" <<"END"
+Name: Vulkan
+Description: Android Vulkan loader
+Version: 1.4.335
+Libs: -lvulkan
+Cflags:
+END
+}

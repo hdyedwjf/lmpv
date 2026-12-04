@@ -572,6 +572,10 @@ internal object Utils {
             "jpe", "jpeg", "jpg", "jpg2", "png", "qoi", "tga", "tif", "tiff", "webp",
     )
 
+    // Playlists cannot be resolved through the network browser's proxy (their entries are
+    // relative to the server), so they are hidden there.
+    val PLAYLIST_EXTENSIONS = setOf("cue", "m3u", "m3u8", "pls", "strm", "vlc")
+
     // cf. AndroidManifest.xml and MPVActivity.resolveUri()
     val PROTOCOLS = setOf(
         "file", "content", "http", "https", "data", "ftp",

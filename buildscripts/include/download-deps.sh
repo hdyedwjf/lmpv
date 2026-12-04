@@ -72,8 +72,23 @@ if [ ! -d lua ]; then
 		tar -xz -C lua --strip-components=1
 fi
 
+# shaderc
+# The sources are shipped with the NDK, this directory only marks the dependency.
+mkdir -p shaderc
+cat >shaderc/README <<'HEREDOC'
+shaderc sources are provided by the NDK
+see <ndk>/sources/third_party/shaderc
+HEREDOC
+
 # libplacebo
 [ ! -d libplacebo ] && git clone --recursive https://github.com/haasn/libplacebo
+
+# nghttp2 (HTTP/2 support for libcurl)
+if [ ! -d nghttp2 ]; then
+	mkdir nghttp2
+	$WGET https://github.com/nghttp2/nghttp2/releases/download/v$v_nghttp2/nghttp2-$v_nghttp2.tar.xz -O - | \
+		tar -xJ -C nghttp2 --strip-components=1
+fi
 
 # curl
 if [ ! -d curl ]; then

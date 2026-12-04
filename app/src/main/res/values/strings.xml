@@ -75,6 +75,53 @@
     <string name="action_external_storage">External storage</string>
     <string name="action_toggle_filter">Toggle filter</string>
 
+    <!-- WebDAV network browser -->
+    <string name="action_open_webdav">WebDAV</string>
+    <string name="webdav_browser_title">WebDAV browser</string>
+    <string name="webdav_login_hint">Choose a saved server, or add a new one. HTTPS is recommended.</string>
+    <string name="webdav_url_hint">Server URL (e.g. https://nas:5006/dav)</string>
+    <string name="webdav_user_hint">Username (optional)</string>
+    <string name="webdav_password_hint">Password (optional)</string>
+    <string name="webdav_allow_self_signed">Allow self-signed certificate (insecure)</string>
+    <string name="webdav_connect">Connect</string>
+    <string name="webdav_empty">No media files here</string>
+    <string name="webdav_search">Search</string>
+    <string name="webdav_search_hint">Search in this folder</string>
+    <string name="webdav_search_clear">Clear search</string>
+    <string name="webdav_search_no_matches">No matching files</string>
+    <string name="webdav_no_media">No media files in this folder</string>
+    <string name="action_webdav_refresh">Refresh</string>
+    <string name="action_webdav_play_folder">Play all in this folder</string>
+    <string name="action_webdav_change_server">Change server</string>
+    <string name="webdav_error_title">WebDAV error</string>
+    <string name="webdav_error_url_empty">Enter a server URL</string>
+    <string name="webdav_error_url_invalid">The server URL is invalid. Use https://host/path/</string>
+    <string name="webdav_error_auth">Authentication failed. Check your username and password.</string>
+    <string name="webdav_error_host">Server not found. Check the address and your network connection.</string>
+    <string name="webdav_error_connect">Could not connect to the server.</string>
+    <string name="webdav_error_timeout">Connection timed out.</string>
+    <string name="webdav_error_tls">TLS certificate verification failed. If the server uses a self-signed certificate, edit it and enable &quot;Allow self-signed certificate&quot;.</string>
+    <string name="webdav_error_propfind">This server does not support WebDAV directory listing (PROPFIND).</string>
+    <string name="webdav_error_not_found">The server path was not found.</string>
+    <string name="webdav_error_http">Server returned HTTP %1$d.</string>
+    <string name="webdav_error_generic">Could not access the WebDAV server.</string>
+    <string name="webdav_connected_protocol">Connected with %1$s</string>
+    <string name="webdav_servers_title">WebDAV servers</string>
+    <string name="webdav_add_server">Add server</string>
+    <string name="webdav_add_server_title">Add server</string>
+    <string name="webdav_edit_server_title">Edit server</string>
+    <string name="webdav_name_hint">Server name (optional)</string>
+    <string name="webdav_save_connect">Save &amp; connect</string>
+    <string name="webdav_cancel">Cancel</string>
+    <string name="webdav_set_default">Set as default</string>
+    <string name="webdav_default_on">Default server</string>
+    <string name="webdav_default_off">Set as default server</string>
+    <string name="webdav_edit">Edit</string>
+    <string name="webdav_delete">Delete</string>
+    <string name="webdav_delete_title">Delete server?</string>
+    <string name="webdav_delete_message">Remove &quot;%1$s&quot; and its saved password?</string>
+    <string name="webdav_password_lost">Could not decrypt the saved password. Edit the server and enter it again.</string>
+
     <!-- Strings related to Settings -->
     <string name="pref_header_general">General</string>
     <string name="pref_header_general_summary"></string>
@@ -192,7 +239,7 @@
     <string name="pref_gpu_debug_title">Enable OpenGL debugging</string>
 
     <string name="pref_gpu_next_title">Use gpu-next</string>
-    <string name="pref_gpu_next_summary">Use new video rendering backend, based on libplacebo.</string>
+    <string name="pref_gpu_next_summary">Use the libplacebo-based renderer with Vulkan. Falls back to OpenGL if Vulkan is unavailable.</string>
 
     <string name="pref_version_info">Version information</string>
 

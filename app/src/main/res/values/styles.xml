@@ -19,6 +19,12 @@
         <item name="android:windowTranslucentNavigation">true</item>
     </style>
 
+    <!-- WebDAV browser uses its own Toolbar so that it can handle edge-to-edge insets itself. -->
+    <style name="WebDavBrowserTheme" parent="FilePickerTheme">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+
     <style name="FilePickerTheme.AlertDialog" parent="Theme.AppCompat.Dialog.Alert">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryDark">@color/primary_dark</item>

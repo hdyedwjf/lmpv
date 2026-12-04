@@ -68,6 +68,54 @@
     <string name="action_pick_file_old">打开文件 (旧版)</string>
     <string name="action_external_storage">外部存储</string>
     <string name="action_toggle_filter">切换过滤器</string>
+
+    <!-- WebDAV network browser -->
+    <string name="action_open_webdav">WebDAV</string>
+    <string name="webdav_browser_title">WebDAV 浏览</string>
+    <string name="webdav_login_hint">选择已保存的服务器，或添加新服务器。建议使用 HTTPS。</string>
+    <string name="webdav_url_hint">服务器地址（例如 https://nas:5006/dav）</string>
+    <string name="webdav_user_hint">用户名（可选）</string>
+    <string name="webdav_password_hint">密码（可选）</string>
+    <string name="webdav_allow_self_signed">允许自签名证书（不安全）</string>
+    <string name="webdav_connect">连接</string>
+    <string name="webdav_empty">此文件夹中没有媒体文件</string>
+    <string name="webdav_search">搜索</string>
+    <string name="webdav_search_hint">在当前目录中搜索</string>
+    <string name="webdav_search_clear">清除搜索内容</string>
+    <string name="webdav_search_no_matches">没有匹配的文件</string>
+    <string name="webdav_no_media">此文件夹中没有媒体文件</string>
+    <string name="action_webdav_refresh">刷新</string>
+    <string name="action_webdav_play_folder">播放此文件夹中的全部文件</string>
+    <string name="action_webdav_change_server">更换服务器</string>
+    <string name="webdav_error_title">WebDAV 错误</string>
+    <string name="webdav_error_url_empty">请输入服务器地址</string>
+    <string name="webdav_error_url_invalid">服务器地址无效，请使用 https://host/path/ 格式</string>
+    <string name="webdav_error_auth">认证失败，请检查用户名和密码。</string>
+    <string name="webdav_error_host">找不到服务器，请检查地址和网络连接。</string>
+    <string name="webdav_error_connect">无法连接到服务器。</string>
+    <string name="webdav_error_timeout">连接超时。</string>
+    <string name="webdav_error_tls">TLS 证书验证失败。如果服务器使用自签名证书，请编辑该服务器并勾选“允许自签名证书”。</string>
+    <string name="webdav_error_propfind">该服务器不支持 WebDAV 目录浏览（PROPFIND）。</string>
+    <string name="webdav_error_not_found">找不到服务器上的路径。</string>
+    <string name="webdav_error_http">服务器返回 HTTP %1$d。</string>
+    <string name="webdav_error_generic">无法访问 WebDAV 服务器。</string>
+    <string name="webdav_connected_protocol">已使用 %1$s 连接</string>
+    <string name="webdav_servers_title">WebDAV 服务器</string>
+    <string name="webdav_add_server">添加服务器</string>
+    <string name="webdav_add_server_title">添加服务器</string>
+    <string name="webdav_edit_server_title">编辑服务器</string>
+    <string name="webdav_name_hint">服务器名称（可选）</string>
+    <string name="webdav_save_connect">保存并连接</string>
+    <string name="webdav_cancel">取消</string>
+    <string name="webdav_set_default">设为默认服务器</string>
+    <string name="webdav_default_on">默认服务器</string>
+    <string name="webdav_default_off">设为默认服务器</string>
+    <string name="webdav_edit">编辑</string>
+    <string name="webdav_delete">删除</string>
+    <string name="webdav_delete_title">删除服务器？</string>
+    <string name="webdav_delete_message">删除“%1$s”及其保存的密码？</string>
+    <string name="webdav_password_lost">无法解密已保存的密码，请编辑该服务器并重新输入密码。</string>
+
     <string name="action_open_doc">打开目录</string>
     <string name="action_open_doc_tree">打开目录树</string>
     <string name="file_picker_old">文件选择器\n（旧版）</string>
@@ -157,7 +205,7 @@
     <string name="pref_header_advanced">高级</string>
 
     <string name="pref_gpu_next_title">使用 gpu-next</string>
-    <string name="pref_gpu_next_summary">使用新的视频渲染后端，基于 libplacebo。</string>
+    <string name="pref_gpu_next_summary">使用基于 libplacebo 的新渲染后端，优先使用 Vulkan；Vulkan 不可用时回退到 OpenGL。</string>
     <string name="pref_version_info">版本信息</string>
 
     <string name="pref_edit_mpv_conf">编辑 mpv.conf</string>

@@ -8,11 +8,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        minSdkVersion 23
+        minSdkVersion 24
         targetSdk 36
 
-        versionCode 48
-        versionName "2026-09-17-release"
+        versionCode 49
+        versionName "2026-12-03-vulkan"
 
         vectorDrawables.useSupportLibrary = true
 
@@ -89,4 +89,7 @@ dependencies {
     implementation 'androidx.media:media:1.8.0'
     implementation 'androidx.preference:preference-ktx:1.2.1'
     implementation 'com.google.android.material:material:1.14.0'
+
+    // WebDAV client with HTTP/2 support over TLS
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

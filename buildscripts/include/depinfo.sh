@@ -17,6 +17,7 @@ v_freetype=2.15.0
 v_mbedtls=3.6.8
 v_libxml2=2.15.4
 v_fontconfig=2.18.4
+v_nghttp2=1.68.0
 v_curl=8.23.0
 
 
@@ -33,8 +34,10 @@ dep_harfbuzz=()
 dep_unibreak=()
 dep_libass=(freetype2 fontconfig fribidi harfbuzz unibreak)
 dep_lua=()
-dep_libplacebo=()
-dep_curl=(mbedtls)
+dep_shaderc=()
+dep_libplacebo=(shaderc)
+dep_nghttp2=()
+dep_curl=(mbedtls nghttp2)
 dep_mpv=(ffmpeg libass lua libplacebo curl)
 dep_mpv_android=(mpv)
 
@@ -45,4 +48,4 @@ dep_mpv_android=(mpv)
 v_ci_ffmpeg=n9.1
 
 # filename used to uniquely identify a build prefix
-ci_tarball="prefix-n${v_ndk}-l${v_lua}-u${v_unibreak}-h${v_harfbuzz}-fr${v_fribidi}-ft${v_freetype}-x${v_libxml2}-fo${v_fontconfig}-m${v_mbedtls}-c${v_curl}-ff${v_ci_ffmpeg}.tgz"
+ci_tarball="prefix-n${v_ndk}-l${v_lua}-u${v_unibreak}-h${v_harfbuzz}-fr${v_fribidi}-ft${v_freetype}-x${v_libxml2}-fo${v_fontconfig}-m${v_mbedtls}-ng${v_nghttp2}-c${v_curl}-ff${v_ci_ffmpeg}.tgz"
