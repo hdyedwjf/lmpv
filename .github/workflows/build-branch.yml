@@ -1,0 +1,252 @@
+name: build-branch
+
+# 手动选择分支（或 tag / commit）编译 lmpv，构建 release 版 APK，
+# 上传 artifact 并发布到 GitHub Releases。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要编译的分支 / tag / commit'
+        required: true
+        default: 'master'
+        type: string
+      target:
+        description: '选择要编译并上传的 release APK'
+        required: true
+        default: 'arm64-v8a'
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+          - universal
+          - x86_64
+          - all
+      tag:
+        description: 'Release tag（留空自动生成）'
+        required: false
+        default: ''
+        type: string
+      release_name:
+        description: 'Release 标题（留空自动生成）'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-branch-${{ inputs.ref }}-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout selected ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Show selected ref
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          echo "Building ref: $REF"
+          git log -1 --format='commit %H%nsubject %s'
+          echo "BUILD_SHA=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
+
+      - name: Select target
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          OUT="app/build/outputs/apk/default/release"
+          case "$TARGET" in
+            arm64-v8a)
+              CI_ARCHS="arm64"
+              APK="$OUT/app-default-arm64-v8a-release.apk"
+              ;;
+            armeabi-v7a)
+              CI_ARCHS="armv7l"
+              APK="$OUT/app-default-armeabi-v7a-release.apk"
+              ;;
+            x86_64)
+              CI_ARCHS="x86_64"
+              APK="$OUT/app-default-x86_64-release.apk"
+              ;;
+            universal)
+              # universal 包含 armv7l、arm64、x86_64（不含 32 位 x86）
+              CI_ARCHS="armv7l arm64 x86_64"
+              APK="$OUT/app-default-universal-release.apk"
+              ;;
+            all)
+              # 编译全部受支持的 ABI，并上传所有 release APK
+              CI_ARCHS="armv7l arm64 x86_64"
+              APK="$OUT/app-default-*-release.apk"
+              ;;
+            *)
+              echo "Unknown target: $TARGET" >&2
+              exit 1
+              ;;
+          esac
+
+          echo "CI_ARCHS=$CI_ARCHS" >>"$GITHUB_ENV"
+          echo "ARCH_KEY=${CI_ARCHS// /-}" >>"$GITHUB_ENV"
+          echo "APK_PATH=$APK" >>"$GITHUB_ENV"
+          echo "Building $TARGET -> $APK (archs: $CI_ARCHS)"
+
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - name: Export env vars
+        run: buildscripts/include/ci.sh export >>$GITHUB_ENV
+
+      - uses: actions/cache@v6
+        with:
+          path: gh-cache/
+          # 不同架构组合的 prefix 不同，必须分开缓存
+          key: "${{ env.CACHE_IDENTIFIER }}-${{ env.ARCH_KEY }}"
+          enableCrossOsArchive: true
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install autoconf pkgconf libtool ninja-build python3-pip gperf nasm
+          sudo pip3 install meson
+
+      - name: Download or build deps
+        run: |
+          mkdir -p "$CACHE_FOLDER"
+          buildscripts/include/ci.sh install
+        env:
+          CACHE_MODE: "folder"
+          CACHE_FOLDER: "${{ github.workspace }}/gh-cache"
+
+      - name: Build (release only)
+        env:
+          # mpv-android.sh 支持该变量：只跑 assembleRelease，不再编译 debug
+          DONT_BUILD_DEBUG: "1"
+        run: |
+          buildscripts/include/ci.sh build
+
+      - name: Sign release APKs
+        env:
+          # 可选：在仓库 Secrets 中配置这些变量，可让每次构建使用同一个签名
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE }}
+          KEYSTORE_PASS: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          . buildscripts/include/depinfo.sh
+
+          apksigner="$ANDROID_HOME/build-tools/${v_sdk_build_tools}/apksigner"
+          keystore="$RUNNER_TEMP/lmpv-release.keystore"
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using keystore from repository secrets"
+            printf '%s' "$KEYSTORE_B64" | base64 -d >"$keystore"
+            storepass="$KEYSTORE_PASS"
+            alias="$KEY_ALIAS"
+            keypass="${KEY_PASS:-$KEYSTORE_PASS}"
+            echo "SIGNING_MODE=repository keystore" >>"$GITHUB_ENV"
+          else
+            echo "No SIGNING_KEYSTORE secret found, generating a temporary keystore"
+            storepass="$(openssl rand -hex 16)"
+            alias="lmpv"
+            keypass="$storepass"
+            keytool -genkeypair \
+              -keystore "$keystore" \
+              -storepass "$storepass" \
+              -keypass "$keypass" \
+              -alias "$alias" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=lmpv, OU=lmpv, O=lmpv, L=lmpv, ST=lmpv, C=US"
+            echo "SIGNING_MODE=temporary key (uninstall previous version before installing)" >>"$GITHUB_ENV"
+          fi
+
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/default/release/*-release-unsigned.apk)
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "No unsigned release APK found" >&2
+            exit 1
+          fi
+
+          for apk in "${apks[@]}"; do
+            out="${apk%-unsigned.apk}.apk"
+            "$apksigner" sign \
+              --ks "$keystore" \
+              --ks-pass "pass:$storepass" \
+              --key-pass "pass:$keypass" \
+              --ks-key-alias "$alias" \
+              --in "$apk" --out "$out"
+            echo "Signed $out"
+          done
+
+      - name: Prepare release metadata
+        env:
+          REF: ${{ inputs.ref }}
+          TARGET: ${{ inputs.target }}
+          TAG_INPUT: ${{ inputs.tag }}
+          NAME_INPUT: ${{ inputs.release_name }}
+        run: |
+          safe_ref="${REF//\//-}"
+          safe_ref="${safe_ref// /-}"
+          tag="${TAG_INPUT:-lmpv-${safe_ref}-${TARGET}-${GITHUB_RUN_NUMBER}}"
+          tag="${tag// /-}"
+
+          if ! git check-ref-format "refs/tags/$tag"; then
+            echo "Invalid release tag: $tag" >&2
+            exit 1
+          fi
+
+          name="${NAME_INPUT:-lmpv ${REF} ${TARGET} (${GITHUB_RUN_NUMBER})}"
+          echo "RELEASE_TAG=$tag" >>"$GITHUB_ENV"
+          echo "RELEASE_NAME=$name" >>"$GITHUB_ENV"
+          # artifact 名称不能包含斜杠
+          echo "ARTIFACT_NAME=${tag//\//-}" >>"$GITHUB_ENV"
+          echo "Release tag: $tag"
+          echo "Release name: $name"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: "${{ env.ARTIFACT_NAME }}"
+          path: "${{ env.APK_PATH }}"
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          shopt -s nullglob
+          files=( $APK_PATH )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No APK files matched: $APK_PATH" >&2
+            exit 1
+          fi
+
+          notes=$(printf 'Build from `%s` at `%s`\n\nTarget: `%s`\n\nABIs: `%s`\n\nSignature: %s\n\nWorkflow run: %s/%s/actions/runs/%s' \
+            "$REF" "$BUILD_SHA" "$TARGET" "$CI_ARCHS" "$SIGNING_MODE" \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+
+          echo "Publishing release $RELEASE_TAG with files: ${files[*]}"
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          else
+            if ! gh release create "$RELEASE_TAG" "${files[@]}" \
+                --target "$BUILD_SHA" \
+                --title "$RELEASE_NAME" \
+                --notes "$notes"; then
+              echo "Release creation failed, trying to upload to existing tag..."
+              gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            fi
+          fi
