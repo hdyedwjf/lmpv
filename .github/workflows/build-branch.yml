@@ -1,6 +1,7 @@
 name: build-branch
 
-# 手动选择分支（或 tag / commit）编译 lmpv，构建 release 版 APK 并上传。
+# 手动选择分支（或 tag / commit）编译 lmpv，构建 release 版 APK，
+# 上传 artifact 并发布到 GitHub Releases。
 on:
   workflow_dispatch:
     inputs:
@@ -20,9 +21,19 @@ on:
           - universal
           - x86_64
           - all
+      tag:
+        description: 'Release tag（留空自动生成）'
+        required: false
+        default: ''
+        type: string
+      release_name:
+        description: 'Release 标题（留空自动生成）'
+        required: false
+        default: ''
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-branch-${{ inputs.ref }}-${{ inputs.target }}
@@ -45,6 +56,7 @@ jobs:
         run: |
           echo "Building ref: $REF"
           git log -1 --format='commit %H%nsubject %s'
+          echo "BUILD_SHA=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
 
       - name: Select target
         env:
@@ -140,6 +152,7 @@ jobs:
             storepass="$KEYSTORE_PASS"
             alias="$KEY_ALIAS"
             keypass="${KEY_PASS:-$KEYSTORE_PASS}"
+            echo "SIGNING_MODE=repository keystore" >>"$GITHUB_ENV"
           else
             echo "No SIGNING_KEYSTORE secret found, generating a temporary keystore"
             storepass="$(openssl rand -hex 16)"
@@ -152,6 +165,7 @@ jobs:
               -alias "$alias" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=lmpv, OU=lmpv, O=lmpv, L=lmpv, ST=lmpv, C=US"
+            echo "SIGNING_MODE=temporary key (uninstall previous version before installing)" >>"$GITHUB_ENV"
           fi
 
           shopt -s nullglob
@@ -172,19 +186,67 @@ jobs:
             echo "Signed $out"
           done
 
-      - name: Prepare artifact name
+      - name: Prepare release metadata
         env:
           REF: ${{ inputs.ref }}
           TARGET: ${{ inputs.target }}
+          TAG_INPUT: ${{ inputs.tag }}
+          NAME_INPUT: ${{ inputs.release_name }}
         run: |
-          # artifact 名称不允许出现斜杠等字符，先做替换
           safe_ref="${REF//\//-}"
-          echo "ARTIFACT_NAME=lmpv-${safe_ref}-${TARGET}-release-${GITHUB_RUN_NUMBER}" >>"$GITHUB_ENV"
+          safe_ref="${safe_ref// /-}"
+          tag="${TAG_INPUT:-lmpv-${safe_ref}-${TARGET}-${GITHUB_RUN_NUMBER}}"
+          tag="${tag// /-}"
 
-      - name: Upload APK
+          if ! git check-ref-format "refs/tags/$tag"; then
+            echo "Invalid release tag: $tag" >&2
+            exit 1
+          fi
+
+          name="${NAME_INPUT:-lmpv ${REF} ${TARGET} (${GITHUB_RUN_NUMBER})}"
+          echo "RELEASE_TAG=$tag" >>"$GITHUB_ENV"
+          echo "RELEASE_NAME=$name" >>"$GITHUB_ENV"
+          # artifact 名称不能包含斜杠
+          echo "ARTIFACT_NAME=${tag//\//-}" >>"$GITHUB_ENV"
+          echo "Release tag: $tag"
+          echo "Release name: $name"
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: "${{ env.ARTIFACT_NAME }}"
           path: "${{ env.APK_PATH }}"
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          shopt -s nullglob
+          files=( $APK_PATH )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No APK files matched: $APK_PATH" >&2
+            exit 1
+          fi
+
+          notes=$(printf 'Build from `%s` at `%s`\n\nTarget: `%s`\n\nABIs: `%s`\n\nSignature: %s\n\nWorkflow run: %s/%s/actions/runs/%s' \
+            "$REF" "$BUILD_SHA" "$TARGET" "$CI_ARCHS" "$SIGNING_MODE" \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+
+          echo "Publishing release $RELEASE_TAG with files: ${files[*]}"
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          else
+            if ! gh release create "$RELEASE_TAG" "${files[@]}" \
+                --target "$BUILD_SHA" \
+                --title "$RELEASE_NAME" \
+                --notes "$notes"; then
+              echo "Release creation failed, trying to upload to existing tag..."
+              gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            fi
+          fi
