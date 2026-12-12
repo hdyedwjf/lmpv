@@ -1,0 +1,84 @@
+name: build-branch
+
+# 手动选择分支（或 tag / commit）编译 lmpv，构建结果以 artifact 形式上传。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要编译的分支 / tag / commit'
+        required: true
+        default: 'master'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-branch-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout selected ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Show selected ref
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          echo "Building ref: $REF"
+          git log -1 --format='commit %H%nsubject %s'
+
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - name: Export env vars
+        run: buildscripts/include/ci.sh export >>$GITHUB_ENV
+
+      - uses: actions/cache@v6
+        with:
+          path: gh-cache/
+          key: "${{ env.CACHE_IDENTIFIER }}"
+          enableCrossOsArchive: true
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install autoconf pkgconf libtool ninja-build python3-pip gperf nasm
+          sudo pip3 install meson
+
+      - name: Download or build deps
+        run: |
+          mkdir -p "$CACHE_FOLDER"
+          buildscripts/include/ci.sh install
+        env:
+          CACHE_MODE: "folder"
+          CACHE_FOLDER: "${{ github.workspace }}/gh-cache"
+
+      - name: Build
+        run: |
+          buildscripts/include/ci.sh build
+
+      - name: Prepare artifact name
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          # artifact 名称不允许出现斜杠等字符，先做替换
+          safe_ref="${REF//\//-}"
+          echo "ARTIFACT_NAME=lmpv-${safe_ref}-${GITHUB_RUN_NUMBER}" >>"$GITHUB_ENV"
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: "${{ env.ARTIFACT_NAME }}"
+          path: app/build/outputs/apk/default/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
