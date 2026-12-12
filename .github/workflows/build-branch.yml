@@ -1,6 +1,6 @@
 name: build-branch
 
-# 手动选择分支（或 tag / commit）编译 lmpv，构建结果以 artifact 形式上传。
+# 手动选择分支（或 tag / commit）编译 lmpv，构建 release 版 APK 并上传。
 on:
   workflow_dispatch:
     inputs:
@@ -9,12 +9,23 @@ on:
         required: true
         default: 'master'
         type: string
+      target:
+        description: '选择要编译并上传的 release APK'
+        required: true
+        default: 'arm64-v8a'
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+          - universal
+          - x86_64
+          - all
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-branch-${{ inputs.ref }}
+  group: build-branch-${{ inputs.ref }}-${{ inputs.target }}
   cancel-in-progress: false
 
 jobs:
@@ -35,6 +46,45 @@ jobs:
           echo "Building ref: $REF"
           git log -1 --format='commit %H%nsubject %s'
 
+      - name: Select target
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          OUT="app/build/outputs/apk/default/release"
+          case "$TARGET" in
+            arm64-v8a)
+              CI_ARCHS="arm64"
+              APK="$OUT/app-default-arm64-v8a-release.apk"
+              ;;
+            armeabi-v7a)
+              CI_ARCHS="armv7l"
+              APK="$OUT/app-default-armeabi-v7a-release.apk"
+              ;;
+            x86_64)
+              CI_ARCHS="x86_64"
+              APK="$OUT/app-default-x86_64-release.apk"
+              ;;
+            universal)
+              # universal 包含 armv7l、arm64、x86_64（不含 32 位 x86）
+              CI_ARCHS="armv7l arm64 x86_64"
+              APK="$OUT/app-default-universal-release.apk"
+              ;;
+            all)
+              # 编译全部受支持的 ABI，并上传所有 release APK
+              CI_ARCHS="armv7l arm64 x86_64"
+              APK="$OUT/app-default-*-release.apk"
+              ;;
+            *)
+              echo "Unknown target: $TARGET" >&2
+              exit 1
+              ;;
+          esac
+
+          echo "CI_ARCHS=$CI_ARCHS" >>"$GITHUB_ENV"
+          echo "ARCH_KEY=${CI_ARCHS// /-}" >>"$GITHUB_ENV"
+          echo "APK_PATH=$APK" >>"$GITHUB_ENV"
+          echo "Building $TARGET -> $APK (archs: $CI_ARCHS)"
+
       - uses: actions/setup-java@v6
         with:
           java-version: '17'
@@ -46,7 +96,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: gh-cache/
-          key: "${{ env.CACHE_IDENTIFIER }}"
+          # 不同架构组合的 prefix 不同，必须分开缓存
+          key: "${{ env.CACHE_IDENTIFIER }}-${{ env.ARCH_KEY }}"
           enableCrossOsArchive: true
 
       - name: Install packages
@@ -63,22 +114,77 @@ jobs:
           CACHE_MODE: "folder"
           CACHE_FOLDER: "${{ github.workspace }}/gh-cache"
 
-      - name: Build
+      - name: Build (release only)
+        env:
+          # mpv-android.sh 支持该变量：只跑 assembleRelease，不再编译 debug
+          DONT_BUILD_DEBUG: "1"
         run: |
           buildscripts/include/ci.sh build
+
+      - name: Sign release APKs
+        env:
+          # 可选：在仓库 Secrets 中配置这些变量，可让每次构建使用同一个签名
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE }}
+          KEYSTORE_PASS: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          . buildscripts/include/depinfo.sh
+
+          apksigner="$ANDROID_HOME/build-tools/${v_sdk_build_tools}/apksigner"
+          keystore="$RUNNER_TEMP/lmpv-release.keystore"
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using keystore from repository secrets"
+            printf '%s' "$KEYSTORE_B64" | base64 -d >"$keystore"
+            storepass="$KEYSTORE_PASS"
+            alias="$KEY_ALIAS"
+            keypass="${KEY_PASS:-$KEYSTORE_PASS}"
+          else
+            echo "No SIGNING_KEYSTORE secret found, generating a temporary keystore"
+            storepass="$(openssl rand -hex 16)"
+            alias="lmpv"
+            keypass="$storepass"
+            keytool -genkeypair \
+              -keystore "$keystore" \
+              -storepass "$storepass" \
+              -keypass "$keypass" \
+              -alias "$alias" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=lmpv, OU=lmpv, O=lmpv, L=lmpv, ST=lmpv, C=US"
+          fi
+
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/default/release/*-release-unsigned.apk)
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "No unsigned release APK found" >&2
+            exit 1
+          fi
+
+          for apk in "${apks[@]}"; do
+            out="${apk%-unsigned.apk}.apk"
+            "$apksigner" sign \
+              --ks "$keystore" \
+              --ks-pass "pass:$storepass" \
+              --key-pass "pass:$keypass" \
+              --ks-key-alias "$alias" \
+              --in "$apk" --out "$out"
+            echo "Signed $out"
+          done
 
       - name: Prepare artifact name
         env:
           REF: ${{ inputs.ref }}
+          TARGET: ${{ inputs.target }}
         run: |
           # artifact 名称不允许出现斜杠等字符，先做替换
           safe_ref="${REF//\//-}"
-          echo "ARTIFACT_NAME=lmpv-${safe_ref}-${GITHUB_RUN_NUMBER}" >>"$GITHUB_ENV"
+          echo "ARTIFACT_NAME=lmpv-${safe_ref}-${TARGET}-release-${GITHUB_RUN_NUMBER}" >>"$GITHUB_ENV"
 
-      - name: Upload APKs
+      - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: "${{ env.ARTIFACT_NAME }}"
-          path: app/build/outputs/apk/default/debug/*.apk
+          path: "${{ env.APK_PATH }}"
           if-no-files-found: error
           retention-days: 30
