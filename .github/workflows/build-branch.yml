@@ -125,6 +125,48 @@ jobs:
             sed -i '1a export GIT_CEILING_DIRECTORIES="$(dirname "$PWD")"' buildscripts/scripts/mpv.sh
           fi
 
+      - name: Configure Gradle repository mirrors
+        run: |
+          # GitHub 共享 runner 访问 Maven Central 经常返回 429，导致 Gradle
+          # 解析 AGP / Kotlin 插件失败。这里在所有 repositories 块最前面
+          # 插入 Google Maven 和镜像源，原仓库保留作为兜底。
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          mirrors = [
+              "https://maven.aliyun.com/repository/google",
+              "https://maven.aliyun.com/repository/public",
+              "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/",
+          ]
+          for name in ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"):
+              p = Path(name)
+              if not p.exists():
+                  continue
+              text = p.read_text()
+              if "maven.aliyun.com" in text:
+                  continue
+              lines = text.splitlines()
+              out = []
+              for line in lines:
+                  out.append(line)
+                  m = re.match(r'^(\s*)repositories\s*\{\s*(?://.*)?\s*$', line)
+                  if not m:
+                      continue
+                  indent = m.group(1) + "    "
+                  if p.suffix == ".kts":
+                      out.append(f'{indent}google()')
+                      for url in mirrors:
+                          out.append(f'{indent}maven {{ url = uri("{url}") }}')
+                  else:
+                      out.append(f'{indent}google()')
+                      for url in mirrors:
+                          out.append(f"{indent}maven {{ url '{url}' }}")
+              p.write_text("\n".join(out) + "\n")
+              print(f"Added Maven mirrors to {name}")
+          PY
+          sed -n '1,45p' build.gradle
+
       - uses: actions/setup-java@v6
         with:
           java-version: '17'
@@ -139,6 +181,16 @@ jobs:
           # 不同架构组合的 prefix 不同，必须分开缓存
           key: "${{ env.CACHE_IDENTIFIER }}-${{ env.ARCH_KEY }}"
           enableCrossOsArchive: true
+
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Install packages
         run: |
