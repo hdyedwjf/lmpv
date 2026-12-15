@@ -1,4 +1,4 @@
-            name: build-branch
+name: build-branch
 
 # 手动选择分支（或 tag / commit）编译 lmpv，构建 release 版 APK，
 # 上传 artifact 并发布到 GitHub Releases。
