@@ -1,3 +1,203 @@
+name: build-branch
+
+# 手动选择分支（或 tag / commit）编译 lmpv，构建 release 版 APK，
+# 上传 artifact 并发布到 GitHub Releases。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要编译的分支 / tag / commit'
+        required: true
+        default: 'master'
+        type: string
+      target:
+        description: '选择要编译并上传的 release APK'
+        required: true
+        default: 'arm64-v8a'
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+          - universal
+          - x86_64
+          - all
+      tag:
+        description: 'Release tag（留空自动生成）'
+        required: false
+        default: ''
+        type: string
+      release_name:
+        description: 'Release 标题（留空自动生成）'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-branch-${{ inputs.ref }}-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout selected ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Show selected ref
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          echo "Building ref: $REF"
+          git log -1 --format='commit %H%nsubject %s'
+          echo "BUILD_SHA=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
+
+      - name: Select target
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          OUT="app/build/outputs/apk/default/release"
+          case "$TARGET" in
+            arm64-v8a)
+              CI_ARCHS="arm64"
+              APK="$OUT/app-default-arm64-v8a-release.apk"
+              ;;
+            armeabi-v7a)
+              CI_ARCHS="armv7l"
+              APK="$OUT/app-default-armeabi-v7a-release.apk"
+              ;;
+            x86_64)
+              CI_ARCHS="x86_64"
+              APK="$OUT/app-default-x86_64-release.apk"
+              ;;
+            universal)
+              # universal 包含 armv7l、arm64、x86_64（不含 32 位 x86）
+              CI_ARCHS="armv7l arm64 x86_64"
+              APK="$OUT/app-default-universal-release.apk"
+              ;;
+            all)
+              # 编译全部受支持的 ABI，并上传所有 release APK
+              CI_ARCHS="armv7l arm64 x86_64"
+              APK="$OUT/app-default-*-release.apk"
+              ;;
+            *)
+              echo "Unknown target: $TARGET" >&2
+              exit 1
+              ;;
+          esac
+
+          echo "CI_ARCHS=$CI_ARCHS" >>"$GITHUB_ENV"
+          echo "ARCH_KEY=${CI_ARCHS// /-}" >>"$GITHUB_ENV"
+          echo "APK_PATH=$APK" >>"$GITHUB_ENV"
+          echo "Building $TARGET -> $APK (archs: $CI_ARCHS)"
+
+      - name: Normalize build scripts
+        run: |
+          # 老分支（例如 turnip）的 ci.sh 还没有读取 CI_ARCHS，这里补上，
+          # 保证上面的 target 选择真正生效。
+          if grep -q '^v_ci_archs=' buildscripts/include/ci.sh; then
+            sed -i 's|^v_ci_archs=.*|v_ci_archs="${CI_ARCHS:-armv7l arm64}"|' buildscripts/include/ci.sh
+          fi
+
+          # 老分支的 mpv-android.sh 只认 DONT_BUILD_RELEASE，补一个
+          # DONT_BUILD_DEBUG 分支，避免还要编 debug。
+          if grep -q 'assembleDebug assembleRelease' buildscripts/scripts/mpv-android.sh \
+             && ! grep -q 'DONT_BUILD_DEBUG' buildscripts/scripts/mpv-android.sh; then
+            sed -i 's|^\([[:space:]]*\)\./gradlew assembleDebug assembleRelease$|\1if [ -n "$DONT_BUILD_DEBUG" ]; then ./gradlew assembleRelease; else ./gradlew assembleDebug assembleRelease; fi|' \
+              buildscripts/scripts/mpv-android.sh
+          fi
+
+          # 关键修复：deps/mpv 位于 lmpv 仓库内部。在子目录里直接运行
+          # `git apply` 时，git 会把补丁路径当成相对外层仓库根目录，
+          # 认为 video/... 在当前目录之外并静默跳过（返回 0 但补丁完全
+          # 没有应用），导致 libmpv.so 缺少 mpv_android_set_vk_get_proc_addr。
+          # 用 GIT_CEILING_DIRECTORIES 阻止 git 向上发现外层仓库，
+          # 让补丁真正应用到当前 mpv 源码目录。
+          if [ -f buildscripts/scripts/mpv.sh ] \
+             && grep -q 'git apply' buildscripts/scripts/mpv.sh \
+             && ! grep -q 'GIT_CEILING_DIRECTORIES' buildscripts/scripts/mpv.sh; then
+            sed -i '1a export GIT_CEILING_DIRECTORIES="$(dirname "$PWD")"' buildscripts/scripts/mpv.sh
+          fi
+
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - name: Export env vars
+        run: buildscripts/include/ci.sh export >>$GITHUB_ENV
+
+      - uses: actions/cache@v6
+        with:
+          path: gh-cache/
+          # 不同架构组合的 prefix 不同，必须分开缓存
+          key: "${{ env.CACHE_IDENTIFIER }}-${{ env.ARCH_KEY }}"
+          enableCrossOsArchive: true
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install autoconf pkgconf libtool ninja-build python3-pip gperf nasm
+          sudo pip3 install meson
+
+      - name: Download or build deps
+        run: |
+          mkdir -p "$CACHE_FOLDER"
+          buildscripts/include/ci.sh install
+        env:
+          CACHE_MODE: "folder"
+          CACHE_FOLDER: "${{ github.workspace }}/gh-cache"
+
+      - name: Keep mpv patch compatible with current mpv master
+        run: |
+          patch="$PWD/buildscripts/patches/mpv-vulkan-loader.patch"
+          if [ ! -f "$patch" ]; then
+            echo "This ref has no mpv patch, nothing to do"
+            exit 0
+          fi
+          if [ ! -d buildscripts/deps/mpv ]; then
+            echo "mpv source tree not found, skipping"
+            exit 0
+          fi
+
+          cd buildscripts/deps/mpv
+          # 同样避免 git 向上发现外层的 lmpv 仓库而静默跳过补丁路径
+          export GIT_CEILING_DIRECTORIES="$(dirname "$PWD")"
+          if git apply --check "$patch" 2>/dev/null || git apply --reverse --check "$patch" 2>/dev/null; then
+            echo "mpv patch applies cleanly (or is already applied)"
+            exit 0
+          fi
+
+          # 新版 mpv master 已经自己改成通过 pl_vk_inst_params.get_proc_addr
+          # 调用 vkGetPhysicalDeviceQueueFamilyProperties2，patch 里
+          # hwdec_vulkan.c 这一段不再适用。去掉它以后其余 hunk 仍然有效，
+          # 自定义 Vulkan loader 依旧通过 context.c/utils.c 注入。
+          echo "mpv patch no longer applies, dropping obsolete hwdec_vulkan.c hunk"
+          tmp="$(mktemp)"
+          awk '/^diff --git a\/video\/out\/vulkan\/common\.h b\/video\/out\/vulkan\/common\.h$/ {keep=1} keep' "$patch" >"$tmp"
+          mv "$tmp" "$patch"
+
+          if git apply --check "$patch"; then
+            echo "mpv patch now applies cleanly"
+          else
+            echo "mpv patch still does not apply to this mpv version" >&2
+            exit 1
+          fi
+
+      - name: Build (release only)
+        env:
+          # mpv-android.sh 支持该变量：只跑 assembleRelease，不再编译 debug
+          DONT_BUILD_DEBUG: "1"
+        run: |
+          buildscripts/include/ci.sh build
+
+      - name: Sign release APKs
         env:
           # 可选：在仓库 Secrets 中配置这些变量，可让每次构建使用同一个签名
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE }}
